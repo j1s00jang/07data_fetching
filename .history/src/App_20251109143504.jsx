@@ -1,0 +1,331 @@
+import { useState, useEffect } from "react";
+import Header from "./components/Header.jsx";
+import Footer from "./components/Footer.jsx";
+import BookGrid from "./components/BookGrid.jsx";
+import ManageLoans from "./components/ManageLoans.jsx";
+import BookDetailsPage from "./components/BookDetailsPage.jsx";
+import booksData from "./data/books.json";
+import "./index.css";
+import "./App.css";
+
+function App() {
+  const loadBooksFromStorage = () => {
+    try {
+      const storedBooks = localStorage.getItem("books");
+      return storedBooks ? JSON.parse(storedBooks) : [];
+    } catch (error) {
+      console.error("Error loading books from localStorage:", error);
+      return [];
+    }
+  };
+
+  const [books, setBooks] = useState(loadBooksFromStorage);
+  const [editingBook, setEditingBook] = useState(null);
+  const [filteredBooks, setFilteredBooks] = useState([]);
+  const [selectedPublisher, setSelectedPublisher] = useState("All");
+  const [showManageLoans, setShowManageLoans] = useState(false);
+  const [showBookDetails, setShowBookDetails] = useState(false);
+  const [viewMode, setViewMode] = useState("list"); // 'list' or 'details'
+  const [isLoadingBooks, setIsLoadingBooks] = useState(false);
+  const [selectedBookForDetails, setSelectedBookForDetails] = useState(null);
+
+  const loadLoansFromStorage = () => {
+    try {
+      const storedLoans = localStorage.getItem("loans");
+      return storedLoans ? JSON.parse(storedLoans) : [];
+    } catch (error) {
+      console.error("Error loading loans from localStorage:", error);
+      return [];
+    }
+  };
+
+  const [loans, setLoans] = useState(loadLoansFromStorage);
+
+  useEffect(() => {
+    setLoans(loadLoansFromStorage());
+  }, [showManageLoans]);
+
+  const saveBooksToStorage = (booksToSave) => {
+    try {
+      localStorage.setItem("books", JSON.stringify(booksToSave));
+    } catch (error) {
+      console.error("Error saving books to localStorage:", error);
+    }
+  };
+
+  const addBook = (newBook) => {
+    const updatedBooks = [...books, newBook];
+    setBooks(updatedBooks);
+    saveBooksToStorage(updatedBooks);
+  };
+
+  const selectBook = (clickedBook) => {
+    console.log("selectBook called with:", clickedBook);
+    let wasAlreadySelected = false; // Book selected
+    let newlySelectedBook = null;
+    let foundBookInArray = null;
+
+    foundBookInArray = books.find((book) => {
+      if (clickedBook.isbn13 && book.isbn13) {
+        return book.isbn13 === clickedBook.isbn13;
+      }
+      return book.title === clickedBook.title;
+    });
+
+    const bookToUse = foundBookInArray || clickedBook;
+
+    const updatedBooks = books.map((book) => {
+      const isClickedBook = clickedBook.isbn13
+        ? book.isbn13 === clickedBook.isbn13
+        : book.title === clickedBook.title;
+
+      if (isClickedBook) {
+        wasAlreadySelected = book.selected;
+        const newSelectedState = !book.selected;
+
+        if (newSelectedState) {
+          newlySelectedBook = { ...bookToUse, selected: true };
+          console.log("Newly selected book:", newlySelectedBook);
+        }
+
+        return {
+          ...book,
+          selected: newSelectedState,
+        };
+      } else {
+        return {
+          ...book,
+          selected: false,
+        };
+      }
+    });
+
+    setBooks(updatedBooks);
+    saveBooksToStorage(updatedBooks);
+  };
+
+  const deleteSelectedBook = () => {
+    const selectedBook = getSelectedBook();
+    if (selectedBook) {
+      // Check if book is on loan
+      const borrowedBooks = loans.map((loan) => loan.book);
+      if (borrowedBooks.includes(selectedBook.title)) {
+        alert("Cannot delete a book that is currently on loan.");
+        return;
+      }
+    }
+    const updatedBooks = books.filter((book) => !book.selected);
+    setBooks(updatedBooks);
+    saveBooksToStorage(updatedBooks);
+  };
+
+  const handleEditBook = () => {
+    const selectedBook = getSelectedBook();
+    if (selectedBook) {
+      // Check if book is on loan
+      const borrowedBooks = loans.map((loan) => loan.book);
+      if (borrowedBooks.includes(selectedBook.title)) {
+        alert("Cannot edit a book that is currently on loan.");
+        return;
+      }
+      setEditingBook(selectedBook);
+      // Edit modal open
+      const modal = document.querySelector("dialog");
+      if (modal) {
+        modal.showModal();
+      }
+    }
+  };
+
+  const updateBook = (updatedBook) => {
+    const updatedBooks = books.map((book, index) =>
+      book.selected ? { ...updatedBook, selected: true } : book
+    );
+    setBooks(updatedBooks);
+    saveBooksToStorage(updatedBooks);
+    setEditingBook(null);
+  };
+
+  const handleFilterChange = (publisher) => {
+    setSelectedPublisher(publisher);
+    if (publisher === "All") {
+      setFilteredBooks(books);
+    } else {
+      setFilteredBooks(books.filter((book) => book.publisher === publisher));
+    }
+  };
+
+  useEffect(() => {
+    handleFilterChange(selectedPublisher);
+  }, [books]);
+
+  const handleManageLoansClick = () => {
+    setShowManageLoans(true);
+  };
+
+  const handleQuitManageLoans = () => {
+    setShowManageLoans(false);
+  };
+
+  const handleQuitBookDetails = () => {
+    setShowBookDetails(false);
+  };
+
+  const viewBookDetails = () => {
+    const selectedBook = getSelectedBook();
+
+    if (!selectedBook) {
+      console.error("viewBookDetails: No book selected");
+      return;
+    }
+
+    console.log(
+      "Navigating to BookDetailsPage for selected book:",
+      selectedBook
+    );
+
+    setSelectedBookForDetails(selectedBook);
+    setShowBookDetails(true);
+  };
+
+  const getSelectedBook = () => {
+    return books.find((book) => book.selected);
+  };
+
+  const selectedBook = selectedBookForDetails || getSelectedBook();
+
+  useEffect(() => {
+    console.log("ViewMode:", viewMode);
+    console.log("SelectedBookForDetails:", selectedBookForDetails);
+    console.log("SelectedBook:", selectedBook);
+    console.log("Books count:", books.length);
+  }, [viewMode, selectedBookForDetails, selectedBook, books.length]);
+
+  const fetchBookDetails = async (isbn13) => {
+    try {
+      const response = await fetch(
+        `https://api.itbook.store/1.0/books/${isbn13}`
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch book details for ${isbn13}`);
+      }
+      const data = await response.json();
+
+      // API 에러 체크
+      if (data.error && data.error !== "0") {
+        throw new Error(data.error || "Failed to fetch book details");
+      }
+
+      return data;
+    } catch (error) {
+      console.error(`Error fetching book ${isbn13}:`, error);
+      return null;
+    }
+  };
+
+  // books.json의 책들을 API에서 상세 정보와 함께 로드
+  const loadBooksFromAPI = async () => {
+    setIsLoadingBooks(true);
+    try {
+      const booksWithDetails = await Promise.all(
+        booksData.map(async (book) => {
+          // 이미 localStorage에 있는 책인지 확인 (ISBN13으로 비교)
+          const existingBook = books.find((b) => b.isbn13 === book.isbn13);
+
+          // 이미 상세 정보가 있으면 그대로 사용 (author 필드가 있으면 상세 정보가 있는 것으로 판단)
+          if (
+            existingBook &&
+            existingBook.author &&
+            existingBook.author !== "Unknown Author"
+          ) {
+            return {
+              ...existingBook,
+              selected: false,
+            };
+          }
+
+          // API에서 상세 정보 가져오기
+          if (book.isbn13) {
+            const details = await fetchBookDetails(book.isbn13);
+            if (details) {
+              return {
+                title: details.title || book.title,
+                subtitle: details.subtitle || book.subtitle || "",
+                author: details.authors || book.author || "Unknown Author",
+                publisher: details.publisher || book.publisher || "",
+                publication_year: details.year || book.publication_year || "",
+                language: details.language || book.language || "",
+                page: details.pages || book.page || "",
+                isbn13: details.isbn13 || book.isbn13,
+                price: details.price || book.price || "",
+                image: details.image || book.image || "",
+                url: details.url || book.url || "",
+                selected: false,
+              };
+            }
+          }
+
+          // API에서 정보를 가져오지 못한 경우 기본 정보 사용
+          return {
+            ...book,
+            author: book.author || "Unknown Author",
+            publisher: book.publisher || "",
+            publication_year: book.publication_year || "",
+            language: book.language || "",
+            page: book.page || "",
+            selected: false,
+          };
+        })
+      );
+
+      setBooks(booksWithDetails);
+      saveBooksToStorage(booksWithDetails);
+      alert(`Successfully loaded ${booksWithDetails.length} books from API!`);
+    } catch (error) {
+      console.error("Error loading books from API:", error);
+      alert("Failed to load books from API. Please try again.");
+    } finally {
+      setIsLoadingBooks(false);
+    }
+  };
+
+  return (
+    <div className="app_container">
+      <Header />
+      <main className="main_content">
+        {!showManageLoans && !showBookDetails ? (
+          <BookGrid
+            books={filteredBooks.length > 0 ? filteredBooks : books}
+            allBooks={books}
+            onAddBook={addBook}
+            onSelectBook={selectBook}
+            onViewBookDetails={viewBookDetails}
+            onDeleteSelected={deleteSelectedBook}
+            onEditBook={handleEditBook}
+            onUpdateBook={updateBook}
+            editingBook={editingBook}
+            onFilterChange={handleFilterChange}
+            onManageLoansClick={handleManageLoansClick}
+            onLoadBooksFromAPI={loadBooksFromAPI}
+            isLoadingBooks={isLoadingBooks}
+            loans={loans}
+          />
+        ) : showManageLoans ? (
+          <ManageLoans
+            books={books}
+            onQuit={handleQuitManageLoans}
+            onLoansUpdate={() => setLoans(loadLoansFromStorage())}
+          />
+        ) : (
+          <BookDetailsPage
+            book={selectedBookForDetails}
+            onQuit={handleQuitBookDetails}
+          />
+        )}
+      </main>
+      <Footer />
+    </div>
+  );
+}
+
+export default App;
